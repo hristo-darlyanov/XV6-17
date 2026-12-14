@@ -104,11 +104,17 @@ tags: $(OBJS)
 	etags kernel/*.S kernel/*.c
 
 ULIB = $U/ulib.o $U/usys.o $U/printf.o $U/umalloc.o
+# The bare-metal GNU linker used for the kernel does not support PIE.
+USERLD ?= $(or $(shell command -v ld.lld || command -v ld.lld-22),ld.lld)
+USERLDFLAGS = $(LDFLAGS) -pie --no-dynamic-linker --no-relax -z text -T $U/user.ld
+
+$U/%.o: CFLAGS += -fPIE
 
 _%: %.o $(ULIB) $U/user.ld
-	$(LD) $(LDFLAGS) -T $U/user.ld -o $@ $< $(ULIB)
+	$(USERLD) $(USERLDFLAGS) -e start -o $@ $< $(ULIB)
 	$(OBJDUMP) -S $@ > $*.asm
 	$(OBJDUMP) -t $@ | sed '1,/SYMBOL TABLE/d; s/ .* / /; /^$$/d' > $*.sym
+	$(OBJCOPY) --strip-debug --discard-all $@
 
 $U/usys.S : $U/usys.pl
 	perl $U/usys.pl > $U/usys.S
@@ -116,11 +122,12 @@ $U/usys.S : $U/usys.pl
 $U/usys.o : $U/usys.S
 	$(CC) $(CFLAGS) -c -o $U/usys.o $U/usys.S
 
-$U/_forktest: $U/forktest.o $(ULIB)
+$U/_forktest: $U/forktest.o $(ULIB) $U/user.ld
 	# forktest has less library code linked in - needs to be small
 	# in order to be able to max out the proc table.
-	$(LD) $(LDFLAGS) -N -e main -Ttext 0 -o $U/_forktest $U/forktest.o $U/ulib.o $U/usys.o
+	$(USERLD) $(USERLDFLAGS) -e main -o $@ $U/forktest.o $U/ulib.o $U/usys.o
 	$(OBJDUMP) -S $U/_forktest > $U/forktest.asm
+	$(OBJCOPY) --strip-debug --discard-all $@
 
 $U/dumptests.o: $U/dumptests.S $U/dumptests.c $K/syscall.h
 	$(CC) $(CFLAGS) -c -o $U/dumptests.s.o $U/dumptests.S
@@ -142,6 +149,7 @@ mkfs/mkfs: mkfs/mkfs.c $K/fs.h $K/param.h
 .PRECIOUS: %.o
 
 UPROGS=\
+	$U/_aslrtest\
 	$U/_cat\
 	$U/_echo\
 	$U/_forktest\

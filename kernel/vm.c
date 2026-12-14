@@ -459,8 +459,10 @@ uint64
 vmfault(pagetable_t pagetable, uint64 psz, uint64 va, int read)
 {
   uint64 mem;
+  struct proc *p = myproc();
 
-  if (va >= psz)
+  // The gaps left by exec are outside the heap and must stay unmapped.
+  if (va >= psz || p == 0 || p->pagetable != pagetable || va < p->heapbase)
     return 0;
   va = PGROUNDDOWN(va);
   if (ismapped(pagetable, va)) {
